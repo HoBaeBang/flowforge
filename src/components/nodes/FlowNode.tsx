@@ -196,7 +196,7 @@ function FlowNode({ id, data: rawData }: NodeProps<FlowNodeType>) {
               const filePath = data.filePath as string | undefined;
               const lineNumber = method.lineNumber;
               if (filePath && lineNumber) {
-                setNavigateRequest({ filePath, lineNumber, methodName: method.name });
+                setNavigateRequest({ filePath, lineNumber, methodName: method.name, nodeId: id });
               }
             }}
             onMouseEnter={(e) =>

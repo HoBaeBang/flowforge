@@ -27,11 +27,11 @@ interface EditorState {
   language: string;
   filePath: string | null;
   isModified: boolean;
-  navigateRequest: { filePath: string; lineNumber: number; methodName?: string } | null;
+  navigateRequest: { filePath: string; lineNumber: number; methodName?: string; nodeId?: string } | null;
   setCode: (code: string) => void;
   setLanguage: (lang: string) => void;
   setFilePath: (path: string | null) => void;
-  setNavigateRequest: (req: { filePath: string; lineNumber: number; methodName?: string } | null) => void;
+  setNavigateRequest: (req: { filePath: string; lineNumber: number; methodName?: string; nodeId?: string } | null) => void;
 }
 
 // ─── 레이아웃 상태 ───────────────────────────────────────────

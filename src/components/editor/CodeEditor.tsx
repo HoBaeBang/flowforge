@@ -6,18 +6,19 @@ import { readFile, isTauri } from "@/lib/tauri";
 
 // 커서 위치에서 메서드 이름 감지 (모듈 스코프 - 훅 사용 불가)
 function detectMethodAtCursor(model: editor.ITextModel, lineNumber: number): string | null {
+  const skip = new Set(['if','for','while','switch','catch','try','class','interface','new','return']);
   for (let i = lineNumber; i >= Math.max(1, lineNumber - 60); i--) {
     const line = model.getLineContent(i);
-    // Java 메서드 패턴
+    // Java: visibility modifier 뒤 메서드 이름 + '(' 까지만 매칭
+    // \([^)]*\) 대신 \( 만 매칭하여 멀티라인 파라미터도 처리
     const javaMatch = line.match(
-      /\b(?:public|protected|private)\b.*?\s+(\w+)\s*\([^)]*\)\s*(?:throws\s+[\w,\s]+)?\s*\{?\s*$/
+      /\b(?:public|protected|private)\b.*?\s+(\w+)\s*\(/
     );
     // Kotlin fun 패턴
     const kotlinMatch = line.match(/\bfun\s+(\w+)\s*\(/);
     const match = javaMatch || kotlinMatch;
     if (match) {
       const name = match[1];
-      const skip = new Set(['if','for','while','switch','catch','try','class','interface','new','return']);
       if (!skip.has(name) && /^[a-z]/.test(name)) return name;
     }
     // 클래스 선언 만나면 중단
@@ -104,6 +105,9 @@ interface CodeEditorProps {
 export default function CodeEditor({ onCodeChange }: CodeEditorProps) {
   const { code, language, setCode, setFilePath, filePath, navigateRequest, setNavigateRequest, setSelectedFlowMethodName, nodes, setSelectedFlowNodeId } = useStore();
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
+  // code를 ref로 유지: selectedFlowNodeId 동기화 useEffect의 deps에서 code를 제거하기 위함
+  const codeRef = useRef(code);
+  codeRef.current = code;
 
   function handleEditorDidMount(editorInstance: editor.IStandaloneCodeEditor, monaco: typeof import("monaco-editor")) {
     editorRef.current = editorInstance;
@@ -121,7 +125,8 @@ export default function CodeEditor({ onCodeChange }: CodeEditorProps) {
   }
 
   // 현재 열린 파일에 해당하는 FlowNode를 찾아 selectedFlowNodeId 동기화
-  // 1순위: filePath 매칭 / 2순위: 코드에서 클래스 이름 추출 후 매칭
+  // filePath 변경 시에만 재매핑 — code를 deps에서 제거해 FlowNode 클릭으로
+  // 설정된 selectedFlowNodeId가 code 변경(파일 로드)에 의해 덮어쓰이는 레이스 컨디션 방지
   useEffect(() => {
     if (!nodes.length) return;
 
@@ -132,7 +137,8 @@ export default function CodeEditor({ onCodeChange }: CodeEditorProps) {
       if (byPath) { setSelectedFlowNodeId(byPath.id); return; }
     }
 
-    const classMatch = code.match(/\b(?:public\s+)?(?:class|interface|enum)\s+(\w+)/);
+    // filePath 매칭 실패 시: 현재 코드(ref)에서 클래스 이름 추출 후 매칭
+    const classMatch = codeRef.current.match(/\b(?:public\s+)?(?:class|interface|enum)\s+(\w+)/);
     if (classMatch) {
       const className = classMatch[1];
       const byName = nodes.find(
@@ -143,12 +149,12 @@ export default function CodeEditor({ onCodeChange }: CodeEditorProps) {
     }
 
     setSelectedFlowNodeId(null);
-  }, [filePath, code, nodes, setSelectedFlowNodeId]);
+  }, [filePath, nodes, setSelectedFlowNodeId]); // code 제거 — codeRef로 접근
 
   useEffect(() => {
     if (!navigateRequest || !editorRef.current) return;
 
-    const { filePath: targetPath, lineNumber, methodName } = navigateRequest;
+    const { filePath: targetPath, lineNumber, methodName, nodeId } = navigateRequest;
     setNavigateRequest(null);
 
     const doNavigate = () => {
@@ -157,8 +163,9 @@ export default function CodeEditor({ onCodeChange }: CodeEditorProps) {
       ed.revealLineInCenter(lineNumber);
       ed.setPosition({ lineNumber, column: 1 });
       ed.focus();
-      // cursor 이벤트가 annotation 라인을 잘못 감지할 수 있으므로
-      // 명시적으로 전달된 메서드명을 최종 적용
+      // cursor 이벤트 / code 변경 useEffect가 잘못된 값으로 덮어쓸 수 있으므로
+      // navigateRequest에서 전달된 값으로 최종 확정
+      if (nodeId) setSelectedFlowNodeId(nodeId);
       if (methodName) setSelectedFlowMethodName(methodName);
     };
 
